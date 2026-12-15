@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>길 찾기 알고리즘 비교기</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --ink:#1f2328; --mute:#667085; --accent:#2563eb; --win:#15803d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--ink); }
+  header, main { max-width:1200px; margin:0 auto; }
+  header { padding:16px 24px 0; }
+  h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--mute); }
+  main { display:grid; gap:12px; padding:12px 24px 24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  h2 { margin:0 0 8px; font-size:13px; color:var(--mute); font-weight:600; }
+  .sliders { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:4px 20px; }
+  label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; align-content:start; }
+  label input[type=range] { grid-column:1 / -1; width:100%; }
+  label output { font-variant-numeric:tabular-nums; font-weight:600; }
+  small { color:var(--mute); }
+  select { padding:6px; font:inherit; font-weight:600; }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #panels { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:12px; }
+  .panel .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .panel .head span { color:var(--mute); font-size:13px; }
+  canvas { display:block; width:100%; aspect-ratio:1; background:var(--line); border-radius:6px; touch-action:none; cursor:crosshair; }
+  .metrics { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-top:8px; }
+  .metric { border:1px solid var(--line); border-radius:6px; padding:4px 8px; }
+  .metric b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .metric b.win { color:var(--win); }
+  .metric b.win::after { content:" ✓"; font-size:13px; }
+  .metric span { font-size:12px; color:var(--mute); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin-top:8px; }
+  th, td { text-align:right; padding:4px 6px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  .bar { height:6px; background:var(--accent); border-radius:3px; margin-top:2px; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-2px; margin-right:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>길 찾기 알고리즘 비교기</h1>
+  <p>같은 맵에서 두 알고리즘을 동시에 실행합니다. 어느 쪽 그리드든 드래그하면 벽을 그리거나 지우고, 시작점/도착점을 옮길 수 있습니다.</p>
+</header>
+<main>
+  <section>
+    <h2>파라미터 (양쪽에 실시간 반영)</h2>
+    <div class="sliders">
+      <label>휴리스틱 가중치 w <output id="w-out"></output>
+        <input id="w" type="range" min="0" max="5" step="0.1" value="1">
+        <small style="grid-column:1 / -1">A* 전용. 0이면 Dijkstra와 같고, 1보다 크면 최단 경로 보장 X</small>
+      </label>
+      <label>실행 속도 (스텝/초) <output id="speed-out"></output>
+        <input id="speed" type="range" min="1" max="500" value="60">
+      </label>
+      <label>장애물 밀도 (%) <output id="density-out"></output>
+        <input id="density" type="range" min="0" max="45" value="25">
+      </label>
+      <label>그리드 크기 (N×N) <output id="size-out"></output>
+        <input id="size" type="range" min="10" max="60" value="30">
+      </label>
+    </div>
+    <div class="btns">
+      <button id="start" class="primary">▶ 시작</button>
+      <button id="pause">⏸ 일시정지</button>
+      <button id="step">⏭ 한 스텝</button>
+      <button id="reset">↺ 리셋</button>
+      <button id="random">🎲 새 랜덤 맵</button>
+      <button id="clear">벽 모두 지우기</button>
+    </div>
+  </section>
+
+  <div id="panels"></div>
+
+  <section class="legend">
+    <span><i style="background:#16a34a"></i>시작</span>
+    <span><i style="background:#dc2626"></i>도착</span>
+    <span><i style="background:#334155"></i>벽</span>
+    <span><i style="background:#bbf7d0"></i>프론티어 (open)</span>
+    <span><i style="background:#bfdbfe"></i>탐색 완료 (closed)</span>
+    <span><i style="background:#f97316"></i>현재 노드</span>
+    <span><i style="background:#facc15"></i>경로</span>
+    <small>✓ = 둘 다 끝났을 때 더 적은 쪽 · 연산 횟수 = 우선순위 비교 + 이웃 검사 + 큐 삽입 · 연산 시간은 화면 그리기를 뺀 순수 탐색 시간</small>
+  </section>
+
+  <section>
+    <h2>현재 맵에서 4개 알고리즘 일괄 비교</h2>
+    <button id="compare">비교 실행</button>
+    <table id="table" hidden>
+      <thead><tr><th>알고리즘</th><th>탐색 노드</th><th>연산 횟수</th><th>경로</th><th>시간 (ms)</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="pathfinder.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = { astar: 'A* (f = g + w·h)', dijkstra: 'Dijkstra (f = g)', greedy: 'Greedy Best-First (f = h)', bfs: 'BFS (선입선출)' };
+const COLOR = { empty: '#fff', wall: '#334155', start: '#16a34a', goal: '#dc2626',
+                open: '#bbf7d0', closed: '#bfdbfe', current: '#f97316', path: '#facc15' };
+const METRICS = [['time', '연산 시간 (ms)'], ['expanded', '탐색 노드 수'], ['ops', '연산 횟수'],
+                 ['frontier', '프론티어 (최대)'], ['path', '경로 길이 (칸)'], ['ratio', '탐색 비율 (빈 칸 대비)']];
+
+// 좌(0)·우(1) 패널: 알고리즘 선택 + 그리드 + 지표
+$('panels').innerHTML = [0, 1].map(k => `<section class="panel">
+  <div class="head">
+    <select id="algo${k}">${Object.entries(NAMES).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+    <span id="status${k}"></span>
+  </div>
+  <canvas id="cv${k}" width="560" height="560"></canvas>
+  <div class="metrics">${METRICS.map(([id, l]) => `<div class="metric"><b id="${id}${k}"></b><span>${l}</span></div>`).join('')}</div>
+</section>`).join('');
+$('algo1').value = 'dijkstra';
+const P = [0, 1].map(k => ({ k, cv: $('cv' + k), ctx: $('cv' + k).getContext('2d'), sel: $('algo' + k), s: null, ms: 0 }));
+
+let cols, grid, start, goal, running = false, acc = 0, last = 0;
+
+function newMap(random) {
+  const n = cols = +$('size').value, mid = n / 2 | 0;
+  grid = new Uint8Array(n * n);
+  start = mid * n + 2;
+  goal = mid * n + n - 3;
+  if (random) {
+    const d = $('density').value / 100;
+    for (let i = 0; i < grid.length; i++) if (i !== start && i !== goal && Math.random() < d) grid[i] = 1;
+  }
+  reset();
+}
+
+function reset() {
+  for (const p of P) { p.s = createSearch(grid, cols, start, goal, p.sel.value, +$('w').value); p.ms = 0; }
+  running = false;
+}
+
+function doSteps(n) {
+  for (const p of P) {                      // 양쪽을 같은 스텝 수만큼 진행 → 속도 차이가 눈에 보임
+    const t = performance.now();
+    for (let i = 0; i < n && !p.s.done; i++) p.s.step();
+    p.ms += performance.now() - t;
+  }
+  if (P.every(p => p.s.done)) running = false;
+}
+
+function loop(t) {
+  if (running) {
+    acc += (t - last) / 1000 * $('speed').value;
+    const n = acc | 0;
+    acc -= n;
+    if (n) doSteps(n);
+  }
+  last = t;
+  P.forEach(draw);
+  showMetrics();
+  requestAnimationFrame(loop);
+}
+
+function draw({ cv, ctx, s }) {
+  const c = cv.width / cols, path = new Set(s.path);
+  ctx.fillStyle = '#e3e6ea';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < grid.length; i++) {
+    const st = s.state[i];
+    ctx.fillStyle = grid[i] ? COLOR.wall : i === start ? COLOR.start : i === goal ? COLOR.goal
+      : path.has(i) ? COLOR.path : i === s.current && !s.done ? COLOR.current
+      : st === 2 ? COLOR.closed : st === 1 ? COLOR.open : COLOR.empty;
+    ctx.fillRect((i % cols) * c, (i / cols | 0) * c, c - 1, c - 1);
+  }
+}
+
+function showMetrics() {
+  const free = grid.length - grid.reduce((a, b) => a + b, 0);
+  for (const { k, s, ms } of P) {
+    $('time' + k).textContent = ms.toFixed(3);
+    $('expanded' + k).textContent = s.expanded.toLocaleString();
+    $('ops' + k).textContent = s.ops.toLocaleString();
+    $('frontier' + k).textContent = `${s.frontier} (${s.maxFrontier})`;
+    $('path' + k).textContent = s.found ? s.path.length - 1 : '-';
+    $('ratio' + k).textContent = (s.expanded / free * 100).toFixed(1) + '%';
+    $('status' + k).textContent = s.done ? (s.found ? '완료 · 경로 발견' : '완료 · 경로 없음')
+      : running ? '실행 중' : s.expanded ? '일시정지' : '대기';
+  }
+  // ponytail: 실시간 ms는 프레임마다 잘게 재서 잡음이 커 승자 표시에서 제외. 정확한 시간은 아래 일괄 비교 표 참고.
+  const done = P.every(p => p.s.done);
+  for (const [id, f] of [['expanded', s => s.expanded], ['ops', s => s.ops],
+                         ['path', s => s.found ? s.path.length : Infinity]]) {
+    const [a, b] = P.map(p => f(p.s));
+    $(id + '0').classList.toggle('win', done && a < b);
+    $(id + '1').classList.toggle('win', done && b < a);
+  }
+  for (const id of ['w', 'speed', 'density', 'size']) $(id + '-out').textContent = $(id).value;
+}
+
+// --- 제어 (양쪽 동시) ---
+$('start').onclick = () => { if (P.every(p => p.s.done)) reset(); running = true; };
+$('pause').onclick = () => { running = false; };
+$('step').onclick = () => { running = false; doSteps(1); };
+$('reset').onclick = reset;
+$('random').onclick = () => newMap(true);
+$('clear').onclick = () => newMap(false);
+for (const p of P) p.sel.onchange = reset;
+$('w').oninput = () => { for (const p of P) p.s.w = +$('w').value; };   // 실행 중인 탐색에 즉시 반영
+$('density').oninput = () => newMap(true);
+$('size').oninput = () => newMap(true);
+
+$('compare').onclick = () => {
+  const rows = [];
+  for (const algo of Object.keys(NAMES)) {
+    // 브라우저 타이머 해상도(0.1~1ms)보다 길게, 30ms 이상 반복한 뒤 평균
+    let r, n = 0, t = performance.now();
+    do { r = createSearch(grid, cols, start, goal, algo, +$('w').value); while (!r.done) r.step(); n++; }
+    while (performance.now() - t < 30);
+    rows.push({ algo, r, ms: (performance.now() - t) / n });
+  }
+  const max = Math.max(...rows.map(x => x.r.expanded), 1);
+  $('table').tBodies[0].innerHTML = rows.map(({ algo, r, ms }) => `<tr>
+    <td>${NAMES[algo]}${algo === 'astar' ? `, w=${$('w').value}` : ''}</td>
+    <td>${r.expanded}<div class="bar" style="width:${r.expanded / max * 100}%"></div></td>
+    <td>${r.ops.toLocaleString()}</td>
+    <td>${r.found ? r.path.length - 1 : '없음'}</td>
+    <td>${ms.toFixed(3)}</td></tr>`).join('');
+  $('table').hidden = false;
+};
+
+// --- 마우스로 맵 편집 (어느 패널에서 하든 공유 맵에 반영) ---
+let drag = null;
+const cellAt = e => {
+  const b = e.currentTarget.getBoundingClientRect();
+  const c = (e.clientX - b.left) / b.width * cols | 0, r = (e.clientY - b.top) / b.height * cols | 0;
+  return c >= 0 && c < cols && r >= 0 && r < cols ? r * cols + c : -1;
+};
+function paint(i) {
+  if (i < 0) return;
+  if (drag === 'start' || drag === 'goal') {
+    if (grid[i] || i === start || i === goal) return;
+    if (drag === 'start') start = i; else goal = i;
+  } else {
+    if (i === start || i === goal || grid[i] === (drag === 'wall' ? 1 : 0)) return;
+    grid[i] = drag === 'wall' ? 1 : 0;
+  }
+  reset();
+}
+for (const { cv } of P) {
+  cv.onpointerdown = e => {
+    const i = cellAt(e);
+    if (i < 0) return;
+    drag = i === start ? 'start' : i === goal ? 'goal' : grid[i] ? 'erase' : 'wall';
+    cv.setPointerCapture(e.pointerId);
+    paint(i);
+  };
+  cv.onpointermove = e => { if (drag) paint(cellAt(e)); };
+  cv.onpointerup = () => { drag = null; };
+}
+
+newMap(true);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
