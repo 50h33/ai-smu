@@ -19,6 +19,7 @@
   .line.unsure { color: #999; }
   .line.unsure::after { content: " (잘못 들었을 수 있어요)"; font-size: 20px; font-weight: normal; color: #ffb74d; }
   .num { background: #ffd400; color: #000; padding: 0 .15em; border-radius: 6px; }
+  #captions:has(#empty:not([hidden]))::before { display: none; }  /* 안내 문구는 상자 가운데에 */
   #empty { font-size: 28px; color: #888; text-align: center; margin: auto; }
   #status { font-size: 24px; text-align: center; margin: 0; padding: 8px; }
   #status.on { color: #ff5252; font-weight: bold; }
@@ -228,6 +229,8 @@ if (location.hash === "#test") {
   ok.push([...document.querySelectorAll("button")].every(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().height < parseFloat(getComputedStyle(b).fontSize) * 1.8; }));
   clearAll();
   ok.push(!$("captions").querySelector(".line"));
+  { const b = $("captions").getBoundingClientRect(), e = $("empty").getBoundingClientRect();  // 빈 화면 안내는 상자 세로 가운데
+    ok.push($("captions").scrollHeight > $("captions").clientHeight || Math.abs((e.top + e.bottom) - (b.top + b.bottom)) / 2 < 4); }  // 창이 아주 낮아 안 들어가면 건너뜀
   // 글자가 안 나오면 안내가 뜨고, 글자가 들어오면 원래 문구로 돌아온다
   listening = true;
   showNoTextHint();
