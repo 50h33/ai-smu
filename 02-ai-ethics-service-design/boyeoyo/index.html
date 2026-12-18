@@ -50,12 +50,12 @@
   <button id="smaller" type="button">글자 작게</button>
   <button id="clear" type="button">지우기</button>
 </div>
-<footer><a id="report" href="#">자막이 틀렸어요 (신고하기)</a></footer>
+<footer><a id="report" href="#" target="_blank" rel="noopener">자막이 틀렸어요 (신고하기)</a></footer>
 
 <div id="overlay" hidden role="alert">천천히, 또박또박<br>다시 말씀해 주세요</div>
 
 <script>
-const REPORT_EMAIL = "";       // 운영자 신고 메일 주소. 비워 두면 받는 사람 칸이 빈 메일이 열린다.
+const REPORT_URL = "https://github.com/50h33/ai-smu/issues/new";  // 신고는 이 저장소의 GitHub 이슈로 받는다
 const KEEP_LINES = 6;          // 화면에 남기는 최근 문장 수
 const IDLE_CLEAR_MS = 120000;  // 이만큼 조용하면 자막을 지운다(다음 손님 개인정보 보호)
 const UNSURE_BELOW = 0.6;      // 음성 인식 신뢰도가 이보다 낮으면 '잘못 들었을 수 있어요' 표시
@@ -66,7 +66,7 @@ let lines = [], interim = "", listening = false, idleTimer, rec;
 
 const escapeHtml = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // 숫자(+단위)를 노란색으로: 날짜·시간·금액·층·번호를 잘못 들으면 사고가 크다.
-const highlight = s => escapeHtml(s).replace(/\d[\d,.:]*\s*(만\s*원|천\s*원|원|년|월|일|시|분|층|번|호실|호|개|명|살|주|알|장)?/g, m => `<span class="num">${m}</span>`);
+const highlight = s => escapeHtml(s).replace(/\d[\d,.:]*\s*(만\s*원|천\s*원|억|만|천|원|년|개월|월|일|시간|시|분|층|번|호실|호|개|명|살|주|알|장)?/g, m => `<span class="num">${m}</span>`);
 // 신뢰도 0은 '정보 없음'인 브라우저가 많아 불확실로 보지 않는다.
 const isUnsure = c => c > 0 && c < UNSURE_BELOW;
 
@@ -105,7 +105,27 @@ function setListening(on, message) {
   $("listen").classList.toggle("on", on);
   $("status").className = on ? "on" : "";
   $("status").textContent = message || (on ? "● 듣는 중 (마이크 켜짐)" : "");
+  keepScreenOn(on);
 }
+
+// 이미 켜져 있을 때 start()는 예외를 던진다. 다시 켜기가 겹쳐도 멈추지 않게 삼킨다.
+function startRec() { try { rec.start(); } catch (_) {} }
+
+// 휴대폰 화면이 저절로 꺼지면 자막도 마이크도 멈추므로, 듣는 동안은 화면을 켜 둔다.
+let wakeLock = null;
+function keepScreenOn(on) {
+  if (!navigator.wakeLock) return;
+  if (on && !wakeLock) navigator.wakeLock.request("screen").then(l => {
+    if (!listening) return l.release();
+    wakeLock = l;
+    l.onrelease = () => { wakeLock = null; };
+  }).catch(() => {});
+  if (!on && wakeLock) wakeLock.release();
+}
+// 다른 앱을 보다 돌아오면 화면 켜 두기와 듣기를 다시 켠다(숨어 있는 동안 브라우저가 둘 다 끈다).
+document.addEventListener("visibilitychange", () => {
+  if (listening && document.visibilityState === "visible") { keepScreenOn(true); startRec(); }
+});
 
 if (!SR) {
   $("listen").disabled = true;
@@ -116,11 +136,13 @@ if (!SR) {
   rec.continuous = true;
   rec.interimResults = true;
   rec.onresult = onResult;
-  rec.onend = () => { if (listening) rec.start(); };  // 크롬은 조용하면 저절로 끊기므로 다시 켠다
+  rec.onend = () => { if (listening) startRec(); };  // 크롬은 조용하면 저절로 끊기므로 다시 켠다
   rec.onerror = e => {
     if (e.error === "no-speech" || e.error === "aborted") return;
     const msg = e.error === "not-allowed" || e.error === "service-not-allowed"
       ? "마이크를 쓸 수 없어요. 주소창 옆 자물쇠에서 마이크를 허용하거나, 종이에 적어 달라고 하세요."
+      : e.error === "audio-capture"
+      ? "마이크를 찾지 못했어요. 마이크 연결을 확인하거나, 종이에 적어 달라고 하세요."
       : "지금은 자막을 못 만들어요(인터넷 연결 확인). 종이에 적어 달라고 하세요.";
     setListening(false, msg);
   };
@@ -128,7 +150,7 @@ if (!SR) {
 
 $("listen").onclick = () => {
   if (listening) { setListening(false); rec.stop(); }
-  else { setListening(true); rec.start(); }
+  else { setListening(true); startRec(); }
 };
 $("again").onclick = () => { $("overlay").hidden = false; };
 $("overlay").onclick = () => { $("overlay").hidden = true; };
@@ -139,8 +161,8 @@ function resize(d) {
   const now = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--size"));
   document.documentElement.style.setProperty("--size", Math.min(120, Math.max(32, now + d)) + "px");
 }
-$("report").href = "mailto:" + REPORT_EMAIL + "?subject=" + encodeURIComponent("[보여요] 자막이 틀렸어요")
-  + "&body=" + encodeURIComponent("어떤 상황에서 틀렸는지 적어 주세요(소음, 숫자 등). 대화 내용은 적지 않아도 돼요.");
+$("report").href = REPORT_URL + "?title=" + encodeURIComponent("[보여요] 자막이 틀렸어요")
+  + "&body=" + encodeURIComponent("어떤 상황에서 틀렸는지 적어 주세요(소음, 숫자 등).\n이 글은 누구나 볼 수 있어요. 이름·병명·전화번호 같은 대화 내용은 적지 마세요.");
 
 // 자체 확인: 주소 끝에 #test를 붙여 열면 결과가 화면에 나온다.
 if (location.hash === "#test") {
@@ -148,6 +170,7 @@ if (location.hash === "#test") {
     highlight("15일 오후 3시에 2층 원무과") === '<span class="num">15일</span> 오후 <span class="num">3시</span>에 <span class="num">2층</span> 원무과',
     highlight("12,000원 내세요") === '<span class="num">12,000원</span> 내세요',
     highlight("<b>") === "&lt;b&gt;",
+    highlight("1만 2천 원, 3개월") === '<span class="num">1만</span> <span class="num">2천 원</span>, <span class="num">3개월</span>',
     isUnsure(0.3) && !isUnsure(0) && !isUnsure(0.9),
   ];
   onResult({ resultIndex: 0, results: [Object.assign([{ transcript: "1층에서 서류 떼서 2층으로 가세요", confidence: 0.9 }], { isFinal: true })] });

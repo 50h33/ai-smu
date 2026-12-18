@@ -22,5 +22,5 @@ Be My Eyes처럼 디지털 소외계층을 돕는 AI 서비스를 기획하고, 
 - 위험 분석: 숫자 오인식(안전성), 사투리·작은 글씨(포용성), 대화 내용 노출(프라이버시)과 예방법
 - 운영 규칙: 사용자 순서, 불확실한 문장 표시와 종이 확인 안내, 솔직하게 알리기, 책임·신고 절차
 - 개인정보: 수집 정보별 필요성, 가림 방법, 삭제 시점과 학습 사용 여부
-- 구현: [boyeoyo/](02-ai-ethics-service-design/boyeoyo/) (HTML 한 장, 브라우저 음성 인식. 서버·로그인 없음). 실행은 `시작하기.cmd`
+- 구현: [boyeoyo/](02-ai-ethics-service-design/boyeoyo/) (HTML 한 장, 브라우저 음성 인식. 서버·로그인 없음). 휴대폰은 [배포 주소](https://50h33.github.io/ai-smu/02-ai-ethics-service-design/boyeoyo/), PC는 `시작하기.cmd`로 실행
 - 결과물: [보여요_AI_윤리_서비스설계_학습지_작성본.docx](02-ai-ethics-service-design/보여요_AI_윤리_서비스설계_학습지_작성본.docx)
