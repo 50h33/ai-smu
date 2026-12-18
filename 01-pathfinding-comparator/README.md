@@ -82,7 +82,7 @@
 ## 파일 구성
 
 ```
-pathfinding-comparator/
+01-pathfinding-comparator/
 ├─ index.html     # 화면, 제어, 지표 대시보드, 일괄 비교 표
 ├─ pathfinder.js  # 탐색 알고리즘 (step() 한 번 호출에 노드 1개 확장)
 └─ test.js        # 알고리즘 검증 스크립트
