@@ -10,6 +10,7 @@
 
 - PC: `시작하기.cmd`를 두 번 누르면 http://127.0.0.1:8000 이 열립니다.
 - 휴대폰: https://50h33.github.io/ai-smu/02-ai-ethics-service-design/boyeoyo/ (창구에 붙일 QR: [qr.png](qr.png))
+- 시연할 때 읽을 대본: [시연_대본_은행.md](시연_대본_은행.md)
 
 ## 학습지 규칙이 들어간 곳 (`index.html`)
 
