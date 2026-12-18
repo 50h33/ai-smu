@@ -9,7 +9,7 @@
 ## 실행
 
 - PC: `시작하기.cmd`를 두 번 누르면 http://127.0.0.1:8000 이 열립니다.
-- 휴대폰: GitHub Pages 같은 `https://` 주소에 올린 뒤 그 주소를 QR로 만들어 창구에 붙입니다.
+- 휴대폰: https://50h33.github.io/ai-smu/02-ai-ethics-service-design/boyeoyo/ (창구에 붙일 QR: [qr.png](qr.png))
 
 ## 학습지 규칙이 들어간 곳 (`index.html`)
 
