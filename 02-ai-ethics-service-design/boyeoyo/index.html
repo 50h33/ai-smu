@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>보여요 | 창구 큰 자막</title>
+<style>
+  :root { --size: 56px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: #fff; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
+  [hidden] { display: none !important; }
+  .notice { background: #222; border-left: 6px solid #ffd400; margin: 12px; padding: 10px 14px; font-size: 18px; line-height: 1.5; }
+  #captions { flex: 1; padding: 8px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; }
+  .line { font-size: calc(var(--size) * .55); line-height: 1.35; color: #bbb; word-break: keep-all; }
+  .line.now { font-size: var(--size); color: #fff; font-weight: bold; }
+  .line.interim { color: #9ad; }
+  .line.unsure { color: #999; }
+  .line.unsure::after { content: " (잘못 들었을 수 있어요)"; font-size: 20px; font-weight: normal; color: #ffb74d; }
+  .num { background: #ffd400; color: #000; padding: 0 .15em; border-radius: 6px; }
+  #empty { font-size: 28px; color: #888; text-align: center; margin: auto; }
+  #status { font-size: 24px; text-align: center; margin: 0; padding: 8px; }
+  #status.on { color: #ff5252; font-weight: bold; }
+  .bar { display: flex; gap: 10px; padding: 12px; background: #111; flex-wrap: wrap; }
+  button { font-size: 24px; font-weight: bold; padding: 18px 14px; border-radius: 12px; border: none; cursor: pointer; flex: 1; min-width: 120px; }
+  button:focus-visible, a:focus-visible { outline: 4px solid #4fc3ff; outline-offset: 2px; }
+  #listen { background: #4caf50; color: #000; flex: 2; }
+  #listen.on { background: #ff5252; }
+  #again { background: #ffd400; color: #000; flex: 2; }
+  #clear, #bigger, #smaller { background: #444; color: #fff; }
+  #overlay { position: fixed; inset: 0; background: #ffd400; color: #000; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 64px; font-weight: bold; padding: 24px; cursor: pointer; }
+  footer { text-align: center; padding: 8px; font-size: 16px; }
+  footer a { color: #aaa; }
+</style>
+</head>
+<body>
+<p class="notice">보여요는 AI 음성 인식이라 잘못 받아 적을 수 있어요. <b>중요한 날짜·금액은 종이에 적어 달라고 하세요.</b><br>
+  말소리는 글자로 바꾸려고 브라우저 회사(구글 등) 서버로 보내져요. 주민번호는 소리 내어 말하지 마세요. 자막은 저장하지 않고, 2분 동안 조용하면 지워져요.</p>
+
+<main id="captions" aria-live="polite">
+  <p id="empty">직원분이 아래 ‘듣기 시작’을 누르고 말씀하시면<br>여기에 큰 글씨로 나와요.</p>
+</main>
+<p id="status" role="status"></p>
+
+<div class="bar">
+  <button id="listen" type="button">🎤 듣기 시작</button>
+  <button id="again" type="button">다시 말해 주세요</button>
+</div>
+<div class="bar">
+  <button id="bigger" type="button">글자 크게</button>
+  <button id="smaller" type="button">글자 작게</button>
+  <button id="clear" type="button">지우기</button>
+</div>
+<footer><a id="report" href="#">자막이 틀렸어요 (신고하기)</a></footer>
+
+<div id="overlay" hidden role="alert">천천히, 또박또박<br>다시 말씀해 주세요</div>
+
+<script>
+const REPORT_EMAIL = "";       // 운영자 신고 메일 주소. 비워 두면 받는 사람 칸이 빈 메일이 열린다.
+const KEEP_LINES = 6;          // 화면에 남기는 최근 문장 수
+const IDLE_CLEAR_MS = 120000;  // 이만큼 조용하면 자막을 지운다(다음 손님 개인정보 보호)
+const UNSURE_BELOW = 0.6;      // 음성 인식 신뢰도가 이보다 낮으면 '잘못 들었을 수 있어요' 표시
+
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let lines = [], interim = "", listening = false, idleTimer, rec;
+
+const escapeHtml = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 숫자(+단위)를 노란색으로: 날짜·시간·금액·층·번호를 잘못 들으면 사고가 크다.
+const highlight = s => escapeHtml(s).replace(/\d[\d,.:]*\s*(만\s*원|천\s*원|원|년|월|일|시|분|층|번|호실|호|개|명|살|주|알|장)?/g, m => `<span class="num">${m}</span>`);
+// 신뢰도 0은 '정보 없음'인 브라우저가 많아 불확실로 보지 않는다.
+const isUnsure = c => c > 0 && c < UNSURE_BELOW;
+
+function render() {
+  const all = lines.map(l => ({ ...l, cls: l.unsure ? "unsure" : "" }));
+  if (interim) all.push({ text: interim, cls: "interim" });
+  $("empty").hidden = all.length > 0;
+  $("captions").querySelectorAll(".line").forEach(el => el.remove());
+  all.forEach((l, i) => {
+    const p = document.createElement("p");
+    p.className = `line ${l.cls} ${i === all.length - 1 ? "now" : ""}`;
+    p.innerHTML = highlight(l.text);
+    $("captions").appendChild(p);
+  });
+}
+
+function clearAll() { lines = []; interim = ""; render(); }
+
+function onResult(e) {
+  interim = "";
+  for (let i = e.resultIndex; i < e.results.length; i++) {
+    const alt = e.results[i][0];
+    if (e.results[i].isFinal) {
+      if (alt.transcript.trim()) lines.push({ text: alt.transcript.trim(), unsure: isUnsure(alt.confidence) });
+    } else interim += alt.transcript;
+  }
+  lines = lines.slice(-KEEP_LINES);
+  render();
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(clearAll, IDLE_CLEAR_MS);
+}
+
+function setListening(on, message) {
+  listening = on;
+  $("listen").textContent = on ? "■ 멈추기" : "🎤 듣기 시작";
+  $("listen").classList.toggle("on", on);
+  $("status").className = on ? "on" : "";
+  $("status").textContent = message || (on ? "● 듣는 중 (마이크 켜짐)" : "");
+}
+
+if (!SR) {
+  $("listen").disabled = true;
+  setListening(false, "이 브라우저에서는 자막을 못 만들어요. 크롬에서 열거나, 종이에 적어 달라고 하세요.");
+} else {
+  rec = new SR();
+  rec.lang = "ko-KR";
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = onResult;
+  rec.onend = () => { if (listening) rec.start(); };  // 크롬은 조용하면 저절로 끊기므로 다시 켠다
+  rec.onerror = e => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    const msg = e.error === "not-allowed" || e.error === "service-not-allowed"
+      ? "마이크를 쓸 수 없어요. 주소창 옆 자물쇠에서 마이크를 허용하거나, 종이에 적어 달라고 하세요."
+      : "지금은 자막을 못 만들어요(인터넷 연결 확인). 종이에 적어 달라고 하세요.";
+    setListening(false, msg);
+  };
+}
+
+$("listen").onclick = () => {
+  if (listening) { setListening(false); rec.stop(); }
+  else { setListening(true); rec.start(); }
+};
+$("again").onclick = () => { $("overlay").hidden = false; };
+$("overlay").onclick = () => { $("overlay").hidden = true; };
+$("clear").onclick = clearAll;
+$("bigger").onclick = () => resize(8);
+$("smaller").onclick = () => resize(-8);
+function resize(d) {
+  const now = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--size"));
+  document.documentElement.style.setProperty("--size", Math.min(120, Math.max(32, now + d)) + "px");
+}
+$("report").href = "mailto:" + REPORT_EMAIL + "?subject=" + encodeURIComponent("[보여요] 자막이 틀렸어요")
+  + "&body=" + encodeURIComponent("어떤 상황에서 틀렸는지 적어 주세요(소음, 숫자 등). 대화 내용은 적지 않아도 돼요.");
+
+// 자체 확인: 주소 끝에 #test를 붙여 열면 결과가 화면에 나온다.
+if (location.hash === "#test") {
+  const ok = [
+    highlight("15일 오후 3시에 2층 원무과") === '<span class="num">15일</span> 오후 <span class="num">3시</span>에 <span class="num">2층</span> 원무과',
+    highlight("12,000원 내세요") === '<span class="num">12,000원</span> 내세요',
+    highlight("<b>") === "&lt;b&gt;",
+    isUnsure(0.3) && !isUnsure(0) && !isUnsure(0.9),
+  ];
+  onResult({ resultIndex: 0, results: [Object.assign([{ transcript: "1층에서 서류 떼서 2층으로 가세요", confidence: 0.9 }], { isFinal: true })] });
+  ok.push($("captions").querySelector(".now").textContent === "1층에서 서류 떼서 2층으로 가세요");
+  clearAll();
+  ok.push(!$("captions").querySelector(".line"));
+  $("status").textContent = ok.every(Boolean) ? "자체 확인 통과" : "자체 확인 실패: " + ok.map((v, i) => v ? "" : i).join(" ");
+}
+</script>
+</body>
+</html>
